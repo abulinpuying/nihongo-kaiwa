@@ -1,0 +1,10 @@
+{
+  "name": "日文生活會話課表",
+  "short_name": "會話課表",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#cfc6b6",
+  "theme_color": "#cfc6b6",
+  "lang": "zh-Hant",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

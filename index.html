@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日文生活會話課表</title>
+<meta name="claude:search" content="日文生活會話學習網頁,分初級、中級、進階三種程度,涵蓋打招呼、點餐、購物、交通、住宿、看醫生、職場和交朋友八個主題。學生可以逐句聽發音、跟讀錄音、角色扮演,再用單字卡、聽力、填空、句子重組和情境應答練習,搭配錯題本和間隔複習。介面像米灰底、黑色粗框格的工坊課表,用藍紅黃三色標示程度。">
+<meta name="description" content="分初級、中級、進階的日文生活會話課,附發音、跟讀、角色扮演與練習題。">
+<meta name="theme-color" content="#cfc6b6">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@700&family=Karla:wght@400;600&family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到主要內容</a>
+<header class="top">
+  <div class="top-in">
+    <a class="mark" href="#home">會話課表<span lang="ja">にほんご</span></a>
+    <nav aria-label="主要頁面">
+      <a href="#home" data-nav="home">課表</a>
+      <a href="#practice" data-nav="practice">練習</a>
+      <a href="#review" data-nav="review">複習</a>
+      <a href="#progress" data-nav="progress">進度</a>
+    </nav>
+  </div>
+</header>
+<main id="main" tabindex="-1">
+  <noscript><p class="wrap">這個網頁需要開啟 JavaScript 才能使用。</p></noscript>
+  <div id="view" class="wrap" aria-live="polite"></div>
+</main>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
