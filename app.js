@@ -304,7 +304,8 @@ const PAUSE = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1h2v8H2zM
 const GAPS = [[0.6, '短'], [1.5, '中'], [3, '長']];
 const MODES = [['all', '整段'], ['each', '逐句'], ['one', '單句']];
 let LP = null, wakeLock = null, loopClickBound = false;
-const loopSet = () => (S.set.loop ||= { d: true, v: true, p: true, mode: 'all', rep: 3, gap: 1.5, line: 0 });
+const TIMES = [[1, '1 輪'], [3, '3 輪'], [5, '5 輪'], [10, '10 輪'], [0, '不限']];
+const loopSet = () => { const o = (S.set.loop ||= { d: true, v: true, p: true, mode: 'all', rep: 3, gap: 1.5, line: 0 }); o.times ??= 0; return o; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function loopPanel(lines) {
@@ -324,6 +325,7 @@ function loopPanel(lines) {
       <div class="row" id="loop-rep"><span class="seg-label">每句重複</span><div class="seg" role="group" aria-label="每句重複次數">${seg('lrep', [[2, '2 次'], [3, '3 次'], [5, '5 次']], o.rep)}</div></div>
       <div class="row" id="loop-one"><label class="seg-label" for="loop-line">要循環的句子</label>
         <select id="loop-line">${lines.map((x, k) => `<option value="${k}" ${o.line === k ? 'selected' : ''} lang="ja">${k + 1}. ${esc(x.p.plain)}</option>`).join('')}</select></div>
+      <div class="row"><span class="seg-label">循環次數</span><div class="seg" role="group" aria-label="循環幾輪">${seg('ltimes', TIMES, o.times)}</div></div>
       <div class="row"><span class="seg-label">句子之間停頓</span><div class="seg" role="group" aria-label="停頓長短">${seg('lgap', GAPS, o.gap)}</div></div>
     </div>
   </details>`;
@@ -372,7 +374,8 @@ function loopBar() {
     $('#lp-next').addEventListener('click', () => loopJump(1));
   }
   const it = LP.items[LP.i];
-  $('#lp-round').textContent = `第 ${LP.round} 輪`;
+  const n = loopSet().times;
+  $('#lp-round').textContent = n ? `第 ${LP.round} 輪,共 ${n} 輪` : `第 ${LP.round} 輪,不限次數`;
   $('#lp-now').textContent = it ? it.label : '';
   $('#lp-toggle').innerHTML = LP.playing ? `${PAUSE}暫停` : `${PLAY}繼續`;
   $('#lp-toggle').setAttribute('aria-label', LP.playing ? '暫停循環播放' : '繼續循環播放');
@@ -395,7 +398,11 @@ async function loopRun(tok) {
     await sleep(loopSet().gap * 1000);
     if (!LP || LP.tok !== tok || !LP.playing) return;
     LP.i++;
-    if (LP.i >= LP.items.length) { LP.i = 0; LP.round++; }
+    if (LP.i >= LP.items.length) {
+      const n = loopSet().times;
+      if (n && LP.round >= n) { loopStop(); toast(`${n} 輪播完了。`); return; }
+      LP.i = 0; LP.round++;
+    }
   }
 }
 
@@ -451,9 +458,10 @@ function loopBind(t, L, lines) {
     o[key] = num ? +b.dataset[attr] : b.dataset[attr]; save();
     $$(`[data-${attr}]`).forEach(x => x.setAttribute('aria-pressed', x === b));
     if (key === 'mode') loopHelp();
-    if (key !== 'gap') loopRebuild();
+    if (key === 'times') loopBar();
+    else if (key !== 'gap') loopRebuild();
   }));
-  segBind('lmode', 'mode'); segBind('lrep', 'rep', true); segBind('lgap', 'gap', true);
+  segBind('lmode', 'mode'); segBind('lrep', 'rep', true); segBind('lgap', 'gap', true); segBind('ltimes', 'times', true);
   $('#loop-line').addEventListener('change', e => { o.line = +e.target.value; save(); loopRebuild(); });
   $('#loop-go').addEventListener('click', () => {
     if (LP) return LP.playing ? loopPause() : loopPlay();
