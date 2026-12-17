@@ -1,5 +1,5 @@
 // 離線快取:第一次開啟時存下網頁與字型,之後沒有網路也能使用
-const CACHE = 'kaiwa-v1';
+const CACHE = 'kaiwa-v2';
 const FILES = ['./', './index.html', './app.css', './tokens.css', './base.css', './data.js', './app.js', './manifest.json', './icon.svg'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

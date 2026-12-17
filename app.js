@@ -220,23 +220,24 @@ function lesson(tid, n) {
         <div class="seg" role="group" aria-label="語速">${[[0.6, '慢'], [0.9, '正常'], [1.1, '快']].map(([r, l]) => `<button type="button" data-rate="${r}" aria-pressed="${S.set.rate === r}">${l}</button>`).join('')}</div>
       </div>
       <div class="row">
-        <button class="btn pri" type="button" id="playall">${PLAY}播放整段</button>
+        <button class="btn pri" type="button" id="loop-go">${PLAY}循環播放</button>
         <button class="btn" type="button" id="rp-${'A'}" data-role="A">扮演${esc(L.roles.A)}</button>
         <button class="btn" type="button" id="rp-${'B'}" data-role="B">扮演${esc(L.roles.B)}</button>
       </div>
+      ${loopPanel(lines)}
     </div>
     <div id="rpbox"></div>
     <ol class="lines ${cls}" id="lines">${lines.map((x, k) => lineHTML(x, L, k)).join('')}</ol>
 
     <h2>重點單字</h2>
     <table class="vt"><thead><tr><th>單字</th><th>讀音</th><th>意思</th><th><span class="visually-hidden">發音</span></th></tr></thead>
-    <tbody>${L.vocab.map((v, i) => `<tr><td class="w" lang="ja">${esc(v[0])}</td><td class="r" lang="ja">${esc(v[1])}</td><td>${esc(v[2])}</td><td><button class="btn icon sm" type="button" data-say="${esc(v[1])}" aria-label="播放 ${esc(v[0])}">${PLAY}</button></td></tr>`).join('')}</tbody></table>
+    <tbody id="vrows">${L.vocab.map((v, i) => `<tr><td class="w" lang="ja">${esc(v[0])}</td><td class="r" lang="ja">${esc(v[1])}</td><td>${esc(v[2])}</td><td><button class="btn icon sm" type="button" data-say="${esc(v[1])}" aria-label="播放 ${esc(v[0])}">${PLAY}</button></td></tr>`).join('')}</tbody></table>
 
     <h2>文法說明</h2>
     <ul class="gram">${L.grammar.map(g => `<li><b lang="ja">${esc(g[0])}</b>${esc(g[1])}</li>`).join('')}</ul>
 
     <h2>這個主題的常用句</h2>
-    <ul class="phr ${cls}">${t.phrases.map(p => { const q = parse(p[0]); return `<li><div><p class="ja" lang="ja">${q.html}</p><div class="ro">${esc(p[1])}</div><div class="zh">${esc(p[2])}</div></div><button class="btn icon" type="button" data-say="${esc(q.kana)}" aria-label="播放這一句">${PLAY}</button></li>`; }).join('')}</ul>
+    <ul class="phr ${cls}" id="phr">${t.phrases.map(p => { const q = parse(p[0]); return `<li><div><p class="ja" lang="ja">${q.html}</p><div class="ro">${esc(p[1])}</div><div class="zh">${esc(p[2])}</div></div><button class="btn icon" type="button" data-say="${esc(q.kana)}" aria-label="播放這一句">${PLAY}</button></li>`; }).join('')}</ul>
 
     <div class="finish">
       <span>${S.done[`${tid}-${n}`] ? '這一課已經完成,可以再練習。' : '聽完、跟讀過了?把這一課標成完成,單字和句子會加進複習。'}</span>
@@ -250,19 +251,7 @@ function lesson(tid, n) {
   }));
   $$('[data-rate]').forEach(b => b.addEventListener('click', () => { S.set.rate = +b.dataset.rate; save(); $$('[data-rate]').forEach(x => x.setAttribute('aria-pressed', x === b)); }));
   $$('[data-say]').forEach(b => b.addEventListener('click', () => speak(b.dataset.say)));
-  $('#playall').addEventListener('click', async e => {
-    const btn = e.currentTarget;
-    if (btn.dataset.on) { hush(); return; }
-    stopFlag = false; btn.dataset.on = 1; btn.innerHTML = '停止播放';
-    for (const x of lines) {
-      if (stopFlag) break;
-      const li2 = box.children[x.i]; li2.classList.add('on'); li2.scrollIntoView({ block: 'nearest' });
-      await speak(x.p.kana, { alt: x.role === 'B' });
-      li2.classList.remove('on');
-      await new Promise(r => setTimeout(r, 350));
-    }
-    delete btn.dataset.on; btn.innerHTML = PLAY + '播放整段';
-  });
+  loopBind(t, L, lines);
   box.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const x = lines[+b.closest('li').dataset.i];
@@ -310,9 +299,179 @@ function lineHTML(x, L, k) {
     </div></li>`;
 }
 
+/* 循環播放:對話、單字、常用句一直輪流播放,直到按暫停 */
+const PAUSE = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1h2v8H2zM6 1h2v8H6z"/></svg>';
+const GAPS = [[0.6, '短'], [1.5, '中'], [3, '長']];
+const MODES = [['all', '整段'], ['each', '逐句'], ['one', '單句']];
+let LP = null, wakeLock = null, loopClickBound = false;
+const loopSet = () => (S.set.loop ||= { d: true, v: true, p: true, mode: 'all', rep: 3, gap: 1.5, line: 0 });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function loopPanel(lines) {
+  const o = loopSet();
+  if (o.line >= lines.length) o.line = 0;
+  const seg = (attr, list, cur) => list.map(([v, l]) => `<button type="button" data-${attr}="${v}" aria-pressed="${String(cur) === String(v)}">${l}</button>`).join('');
+  return `<details class="loopset">
+    <summary>循環播放設定</summary>
+    <div class="loopset-in">
+      <div class="row"><span class="seg-label">播放內容</span>
+        <label class="chk"><input type="checkbox" data-lc="d" ${o.d ? 'checked' : ''}>對話</label>
+        <label class="chk"><input type="checkbox" data-lc="v" ${o.v ? 'checked' : ''}>單字</label>
+        <label class="chk"><input type="checkbox" data-lc="p" ${o.p ? 'checked' : ''}>常用句</label>
+      </div>
+      <div class="row"><span class="seg-label">對話怎麼播</span><div class="seg" role="group" aria-label="對話播放方式">${seg('lmode', MODES, o.mode)}</div></div>
+      <p class="sub" id="loop-help"></p>
+      <div class="row" id="loop-rep"><span class="seg-label">每句重複</span><div class="seg" role="group" aria-label="每句重複次數">${seg('lrep', [[2, '2 次'], [3, '3 次'], [5, '5 次']], o.rep)}</div></div>
+      <div class="row" id="loop-one"><label class="seg-label" for="loop-line">要循環的句子</label>
+        <select id="loop-line">${lines.map((x, k) => `<option value="${k}" ${o.line === k ? 'selected' : ''} lang="ja">${k + 1}. ${esc(x.p.plain)}</option>`).join('')}</select></div>
+      <div class="row"><span class="seg-label">句子之間停頓</span><div class="seg" role="group" aria-label="停頓長短">${seg('lgap', GAPS, o.gap)}</div></div>
+    </div>
+  </details>`;
+}
+
+function loopHelp() {
+  const o = loopSet();
+  const txt = { all: '整段:對話從第一句播到最後一句,再接單字和常用句,播完從頭再來。', each: '逐句:對話每一句連播幾次再換下一句,適合跟著唸。', one: '單句:只重複選定的那一句,單字和常用句先不播。' }[o.mode];
+  $('#loop-help').textContent = txt;
+  $('#loop-rep').hidden = o.mode !== 'each';
+  $('#loop-one').hidden = o.mode !== 'one';
+  $$('[data-lc="v"], [data-lc="p"]').forEach(c => { c.disabled = o.mode === 'one'; });
+}
+
+function loopItems(t, L, lines) {
+  const o = loopSet(), out = [];
+  const box = $('#lines'), vr = $('#vrows')?.children || [], pr = $('#phr')?.children || [];
+  const ln = (x, k, extra = '') => ({ el: box.children[k], text: x.p.kana, alt: x.role === 'B', label: `對話第 ${k + 1} 句${extra}` });
+  if (o.mode === 'one') return [ln(lines[o.line], o.line)];
+  if (o.d) lines.forEach((x, k) => {
+    if (o.mode === 'each') for (let r = 1; r <= o.rep; r++) out.push(ln(x, k, `,第 ${r}/${o.rep} 次`));
+    else out.push(ln(x, k));
+  });
+  if (o.v) L.vocab.forEach((v, i) => out.push({ el: vr[i], text: v[1], label: `單字 ${i + 1}/${L.vocab.length}:${v[0]}` }));
+  if (o.p) t.phrases.forEach((p, i) => out.push({ el: pr[i], text: parse(p[0]).kana, label: `常用句 ${i + 1}/${t.phrases.length}` }));
+  return out;
+}
+
+function loopBar() {
+  let bar = $('#loopbar');
+  if (!LP) { bar?.remove(); document.body.classList.remove('looping'); return; }
+  if (!bar) {
+    bar = document.createElement('div'); bar.id = 'loopbar'; bar.className = 'loopbar'; bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', '循環播放控制');
+    bar.innerHTML = `<div class="loopbar-in">
+      <div class="now"><span class="sub" id="lp-round"></span><b id="lp-now"></b></div>
+      <div class="row">
+        <button class="btn sm" type="button" id="lp-prev">上一句</button>
+        <button class="btn sm pri" type="button" id="lp-toggle"></button>
+        <button class="btn sm" type="button" id="lp-next">下一句</button>
+        <button class="btn sm" type="button" id="lp-stop">停止</button>
+      </div></div>`;
+    view.appendChild(bar); document.body.classList.add('looping');
+    $('#lp-toggle').addEventListener('click', () => LP?.playing ? loopPause() : loopPlay());
+    $('#lp-stop').addEventListener('click', loopStop);
+    $('#lp-prev').addEventListener('click', () => loopJump(-1));
+    $('#lp-next').addEventListener('click', () => loopJump(1));
+  }
+  const it = LP.items[LP.i];
+  $('#lp-round').textContent = `第 ${LP.round} 輪`;
+  $('#lp-now').textContent = it ? it.label : '';
+  $('#lp-toggle').innerHTML = LP.playing ? `${PAUSE}暫停` : `${PLAY}繼續`;
+  $('#lp-toggle').setAttribute('aria-label', LP.playing ? '暫停循環播放' : '繼續循環播放');
+  const go = $('#loop-go'); if (go) { go.innerHTML = LP.playing ? `${PAUSE}暫停循環` : `${PLAY}繼續循環`; }
+}
+
+function loopMark(on) {
+  $$('.lines .ln.on, #vrows tr.on, #phr li.on').forEach(e => e.classList.remove('on'));
+  const el = on && LP?.items[LP.i]?.el;
+  if (el) { el.classList.add('on'); el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+}
+
+async function loopRun(tok) {
+  while (LP && LP.tok === tok && LP.playing) {
+    if (!LP.items.length) { loopStop(); toast('沒有勾選要播放的內容。打開「循環播放設定」勾選對話、單字或常用句。'); return; }
+    loopMark(true); loopBar();
+    const it = LP.items[LP.i];
+    await speak(it.text, { alt: it.alt });
+    if (!LP || LP.tok !== tok || !LP.playing) return;
+    await sleep(loopSet().gap * 1000);
+    if (!LP || LP.tok !== tok || !LP.playing) return;
+    LP.i++;
+    if (LP.i >= LP.items.length) { LP.i = 0; LP.round++; }
+  }
+}
+
+function cancelSpeech() { try { speechSynthesis.cancel(); } catch (e) {} try { tts?.stop(); } catch (e) {} }
+async function keepAwake(on) {
+  try {
+    if (on && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) {}
+}
+function loopPlay() {
+  if (!LP) return;
+  LP.playing = true; LP.tok++; keepAwake(true);
+  loopRun(LP.tok);
+}
+function loopPause() {
+  if (!LP) return;
+  LP.playing = false; LP.tok++; cancelSpeech(); keepAwake(false); loopBar();
+}
+function loopStop() {
+  if (!LP) return;
+  LP.playing = false; LP.tok++; cancelSpeech(); keepAwake(false); loopMark(false);
+  LP = null; loopBar();
+  const go = $('#loop-go'); if (go) go.innerHTML = `${PLAY}循環播放`;
+}
+function loopJump(d) {
+  if (!LP) return;
+  const o = loopSet();
+  if (o.mode === 'one') {
+    o.line = (o.line + d + LP.lines.length) % LP.lines.length; save();
+    const sel = $('#loop-line'); if (sel) sel.value = o.line;
+    LP.items = loopItems(LP.t, LP.L, LP.lines); LP.i = 0;
+  } else {
+    // 逐句模式下同一句的重複算一組,上一句/下一句以組為單位
+    const starts = LP.items.map((x, k) => k).filter(k => k === 0 || LP.items[k].el !== LP.items[k - 1].el);
+    let g = starts.length - 1; while (g > 0 && starts[g] > LP.i) g--;
+    LP.i = starts[(g + d + starts.length) % starts.length];
+  }
+  LP.tok++; cancelSpeech();
+  if (LP.playing) loopRun(LP.tok); else { loopMark(true); loopBar(); }
+}
+function loopRebuild() {
+  if (!LP) return;
+  LP.items = loopItems(LP.t, LP.L, LP.lines); LP.i = 0; LP.round = 1; LP.tok++; cancelSpeech();
+  if (LP.playing) loopRun(LP.tok); else loopBar();
+}
+
+function loopBind(t, L, lines) {
+  const o = loopSet();
+  loopHelp();
+  $$('[data-lc]').forEach(c => c.addEventListener('change', () => { o[c.dataset.lc] = c.checked; save(); loopRebuild(); }));
+  const segBind = (attr, key, num) => $$(`[data-${attr}]`).forEach(b => b.addEventListener('click', () => {
+    o[key] = num ? +b.dataset[attr] : b.dataset[attr]; save();
+    $$(`[data-${attr}]`).forEach(x => x.setAttribute('aria-pressed', x === b));
+    if (key === 'mode') loopHelp();
+    if (key !== 'gap') loopRebuild();
+  }));
+  segBind('lmode', 'mode'); segBind('lrep', 'rep', true); segBind('lgap', 'gap', true);
+  $('#loop-line').addEventListener('change', e => { o.line = +e.target.value; save(); loopRebuild(); });
+  $('#loop-go').addEventListener('click', () => {
+    if (LP) return LP.playing ? loopPause() : loopPlay();
+    LP = { t, L, lines, items: loopItems(t, L, lines), i: 0, round: 1, playing: false, tok: 0 };
+    loopPlay();
+  });
+  if (loopClickBound) return; loopClickBound = true;
+  // 按其他播放、錄音或說說看時,先暫停循環
+  view.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || !LP?.playing) return;
+    if (b.closest('.loopbar') || b.id === 'loop-go' || b.closest('.loopset')) return;
+    loopPause();
+  }, true);
+}
+
 /* 角色扮演 */
 function startRP(role, L, lines) {
-  hush(); stopFlag = false;
+  loopStop(); hush(); stopFlag = false;
   rp = { role, L, lines, i: 0 };
   $('#lines').hidden = true;
   rpStep();
@@ -622,6 +781,7 @@ function progress() {
 
 /* ---------- 路由 ---------- */
 function route() {
+  loopStop();
   hush(); stopFlag = false; rp = null; Q = null; R = null;
   if (rec) try { rec.stop(); } catch (e) {}
   const h = location.hash.slice(1) || 'home';
